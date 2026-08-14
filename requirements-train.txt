@@ -1,0 +1,5 @@
+# Offline / heavy-scale training only — NOT needed to serve the app, and NOT
+# installed on the deploy host. Keeping this separate from requirements.txt
+# is what keeps the Streamlit Cloud build small and fast.
+-r requirements.txt
+implicit>=0.7.2

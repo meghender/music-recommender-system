@@ -1,0 +1,8 @@
+-r requirements.txt
+implicit>=0.7.2
+pytest>=8.0
+pytest-cov>=5.0
+ruff>=0.6
+dvc[s3]>=3.50
+jupyterlab>=4.0
+matplotlib>=3.8

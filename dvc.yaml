@@ -1,0 +1,44 @@
+stages:
+  prepare:
+    cmd: PYTHONPATH=src python scripts/run_pipeline.py prepare
+    deps:
+      - data/Music Info.csv
+      - data/User Listening History.csv
+      - src/recsys/data/prepare.py
+    outs:
+      - data/catalog.parquet
+      - data/interactions.parquet
+      - artifacts/train_matrix.npz
+      - artifacts/test_holdout.parquet
+
+  train:
+    cmd: PYTHONPATH=src python scripts/run_pipeline.py train
+    deps:
+      - data/catalog.parquet
+      - artifacts/train_matrix.npz
+      - src/recsys/features/content.py
+      - src/recsys/models/als.py
+      - src/recsys/retrieval/ann.py
+    outs:
+      - artifacts/content_matrix.npy
+      - artifacts/content_transformer.joblib
+      - artifacts/item_factors.npy
+      - artifacts/user_factors.npy
+      - artifacts/ann_content.bin
+      - artifacts/ann_collab.bin
+
+  evaluate:
+    cmd: PYTHONPATH=src python scripts/run_pipeline.py evaluate
+    deps:
+      - artifacts/item_factors.npy
+      - artifacts/content_matrix.npy
+      - src/recsys/evaluation/metrics.py
+      - src/recsys/evaluation/evaluate.py
+    metrics:
+      - reports/metrics.json:
+          cache: false
+    plots:
+      - reports/alpha_sweep.json:
+          cache: false
+          x: w_content
+          y: NDCG@10

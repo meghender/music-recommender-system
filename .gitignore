@@ -1,0 +1,36 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+.venv/
+venv/
+.DS_Store
+.ipynb_checkpoints/
+
+# --- Raw data: large, and (if from Kaggle) not yours to redistribute ---
+# Never committed. Re-download / regenerate locally with
+# scripts/make_synthetic_data.py or your own Kaggle copy.
+data/*.csv
+data/interactions.parquet
+data/train_interactions.parquet
+
+# --- Full-scale-only artifacts: too large for git / a free-tier host ---
+# A user_factors matrix at real scale (hundreds of thousands of users x 128
+# factors) is on the order of hundreds of MB. It is never needed to *serve*
+# the app — see recsys.models.als.solve_new_user and scripts/make_servepack.py
+# — so it stays local, used only for full offline evaluation.
+artifacts/user_factors.npy
+artifacts/train_matrix.npz
+artifacts/test_holdout.parquet
+
+# --- What DOES get committed (the deploy-safe servepack) ---
+# artifacts/item_factors.npy      (~1 row per catalogue item — small)
+# artifacts/content_matrix.npy    (same)
+# artifacts/content_transformer.joblib
+# artifacts/ann_content.bin / ann_collab.bin
+# artifacts/popularity.npy        (~1 float per item)
+# data/catalog.parquet
+# data/demo_users.parquet         (sampled listener pool, not the real user base)
+# reports/*.json, reports/*.csv
+data/MP3-Example/

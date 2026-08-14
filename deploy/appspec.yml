@@ -1,0 +1,22 @@
+version: 0.0
+os: linux
+files:
+  - source: /
+    destination: /home/ubuntu/resonance
+hooks:
+  ApplicationStop:
+    - location: deploy/scripts/stop_container.sh
+      timeout: 60
+      runas: root
+  AfterInstall:
+    - location: deploy/scripts/install_dependencies.sh
+      timeout: 300
+      runas: root
+  ApplicationStart:
+    - location: deploy/scripts/start_container.sh
+      timeout: 300
+      runas: root
+  ValidateService:
+    - location: deploy/scripts/health_check.sh
+      timeout: 120
+      runas: root

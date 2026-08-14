@@ -1,0 +1,59 @@
+# Rewritten CI.
+# The original: ran on every push to every branch, configured AWS credentials
+# twice, had no linting and no unit tests, and "tested" the app by sleeping 60s
+# and checking for HTTP 200. It also deployed to production on any branch push.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install
+        run: pip install -r requirements-dev.txt
+
+      - name: Lint
+        run: ruff check src/ tests/ scripts/ app/
+
+      - name: Unit tests
+        run: PYTHONPATH=src pytest tests/ -q --cov=recsys --cov-report=term-missing
+
+      # The pipeline runs end-to-end on generated data, so CI verifies the whole
+      # DAG on every PR without needing credentials for the private S3 remote.
+      - name: Full pipeline on synthetic data
+        run: |
+          PYTHONPATH=src python scripts/make_synthetic_data.py --n-songs 1500 --n-users 800
+          PYTHONPATH=src python scripts/run_pipeline.py prepare
+          PYTHONPATH=src python scripts/run_pipeline.py train
+          PYTHONPATH=src python scripts/run_pipeline.py evaluate
+
+      - name: Regression gate on metrics
+        run: PYTHONPATH=src python scripts/check_metrics.py
+
+      - name: App smoke test
+        run: |
+          PYTHONPATH=src nohup streamlit run app/app.py --server.port 8501 --server.headless true &
+          for i in $(seq 1 30); do
+            curl -sf http://localhost:8501/_stcore/health && break || sleep 2
+          done
+          curl -sf http://localhost:8501/_stcore/health
+
+  docker:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t resonance-recsys:${{ github.sha }} .

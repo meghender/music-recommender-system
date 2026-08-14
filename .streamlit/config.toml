@@ -1,0 +1,16 @@
+[server]
+headless = true
+enableStaticServing = true
+
+[browser]
+gatherUsageStats = false
+
+[theme]
+# Matches the app's own CSS tokens (see app/app.py) so Streamlit's native
+# chrome — the toolbar, spinner, borders — doesn't clash with the console
+# aesthetic. The app overrides most surfaces with its own CSS anyway.
+base = "dark"
+backgroundColor = "#0E1013"
+secondaryBackgroundColor = "#171A20"
+textColor = "#E6E8EC"
+primaryColor = "#FFB454"
