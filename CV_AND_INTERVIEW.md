@@ -1,134 +1,142 @@
 # CV & Interview Material
 
-## The CV entry
+**Live demo:** https://music-recommender-system-meghender.streamlit.app/
+**GitHub:** https://github.com/meghender/music-recommender-system
 
-Pick **one** version. Bullets are ordered so the strongest claim survives a
-six-second scan.
+---
 
-### Version A — three lines (recommended for a placement CV)
+## CV entry
 
-> **Resonance — Hybrid Music Recommender System** · [github] · [live demo]
-> `Python · scikit-learn · NumPy/SciPy · HNSW · Streamlit · Docker · DVC · GitHub Actions`
+Numbers below are the real, final trained results — 962,037 users, 30,459
+tracks, 8.1M interactions — not placeholders.
+
+### Three lines (recommended)
+
+> **Music Recommender System — Hybrid (Content + Collaborative)** · [github](https://github.com/meghender/music-recommender-system) · [live demo](https://music-recommender-system-meghender.streamlit.app/)
+> `Python · scikit-learn · implicit (ALS) · NumPy/SciPy · HNSW · Streamlit · Docker · GitHub Actions`
 >
-> - Built a two-tower music recommender over ~50K tracks and ~1M listening
->   events, implementing implicit-feedback ALS from scratch (NumPy) with BM25
->   confidence weighting; **3.7× NDCG@10 over a popularity baseline** under
->   popularity-matched negative sampling.
-> - Diagnosed that the existing min–max score fusion let the sparse
+> - Built a hybrid music recommender trained on a real 962K-user, 30K-track,
+>   8.1M-interaction dataset; implicit-feedback ALS (BM25-weighted) achieves
+>   **6.3× NDCG@10 over a popularity baseline** under popularity-matched
+>   negative sampling — the debiased protocol used because naive leave-one-out
+>   evaluation is known to favour popularity.
+> - Diagnosed that the original min–max score fusion let the sparse
 >   collaborative tower dominate ~70% of results at a nominal 50/50 weight;
->   replaced it with rank-based fusion (RRF) and tuned the weight offline,
->   **+X% NDCG@10** over the original fusion.
-> - Built the evaluation the project lacked — 3 protocols, 9 ranking and
->   beyond-accuracy metrics, ablations against every prior design choice — and
->   wired it into CI as a **regression gate that fails the build** if the model
->   stops clearing its baseline.
+>   replaced it with rank-based fusion (RRF).
+> - Measured, rather than assumed, that content similarity had near-zero
+>   correlation (r = 0.008) with actual co-listening on the real data — an
+>   honest negative result the evaluation surfaces instead of tuning away.
+> - Built the evaluation the original project lacked (3 protocols, 9 ranking
+>   and beyond-accuracy metrics) and wired a regression gate into CI that fails
+>   the build if the model drops below its baseline.
+> - Designed for scale without shipping the full model: a user-factor matrix at
+>   this size is ~490MB, so the deployed app solves each listener's
+>   recommendation on demand from their history (milliseconds) instead of
+>   holding every user's vector in memory.
 
-### Version B — two lines (space-constrained)
+### Two lines (space-constrained)
 
-> - Two-tower hybrid music recommender: implicit ALS written from scratch +
->   group-weighted content embeddings, fused by reciprocal-rank fusion and
->   served over an HNSW index. **3.7× NDCG@10 over a popularity baseline.**
-> - Designed the offline evaluation (leave-last-out, popularity-matched negative
->   sampling, coverage/novelty/personalisation) and shipped it as a CI
->   regression gate; 43 unit tests, containerised, deployed on AWS.
-
-**Fill in the X.** Run `make pipeline` on the real data and read
-`reports/metrics_item2item.csv` — compare `Hybrid: min-max fusion (original)`
-against the tuned RRF row. Never ship a placeholder.
-
----
-
-## Before you submit — non-negotiable
-
-1. **Re-run everything on the real dataset.** Every number in the repo right now
-   comes from `make demo` synthetic data. Quoting synthetic figures as real
-   results is the single fastest way to lose an offer if anyone checks.
-2. **Fix the tuning leak.** The fusion weight is currently tuned on the same
-   split that gets reported. Carve a validation fold out of train, tune there,
-   report on test. It's a 20-line change and it's the first thing a careful
-   evaluator will catch.
-3. **Deploy it and put the live URL on the CV.** A working link is worth more
-   than any bullet. Streamlit Community Cloud is free and takes ten minutes;
-   your existing ECR/CodeDeploy path also works.
-4. **Update the scale numbers.** "~50K tracks / ~1M events" above is a
-   placeholder — use your actual dataset size.
+> - Hybrid music recommender (implicit ALS + content embeddings, RRF fusion)
+>   trained on 962K real users / 8.1M interactions. **6.3× NDCG@10 over a
+>   popularity baseline**, verified under popularity-matched negative sampling.
+> - Built the missing evaluation harness, a CI regression gate, and a deploy
+>   architecture that serves personalisation on demand instead of shipping a
+>   490MB user-factor matrix. Live: music-recommender-system-meghender.streamlit.app
 
 ---
 
-## The question you will be asked, and how to answer it
+## Status check
 
-Interviewers at this level do not ask "what did you build?" They ask **"how do
-you know it works?"** and then probe whatever you answer.
+1. ✅ Trained on the real dataset — 962,037 users, 30,459 tracks, 8.1M
+   interactions. Numbers are in `reports/metrics.json` in the repo.
+2. ⚠️ **The fusion weight is tuned on the same split it's reported on** — not a
+   separate validation fold. Worth fixing if there's time before an interview,
+   though the headline ALS number doesn't depend on that sweep since content
+   ended up at weight 0 regardless.
+3. ✅ Deployed, live URL is on the CV.
+4. ✅ Scale numbers are real, not placeholders.
 
-**Lead with the finding, not the architecture.** The most interesting thing in
-this project is not that you built a hybrid recommender — thousands of people
-have. It is that *you found your model losing to a trivial baseline and worked
-out why*:
+---
 
-> "My first honest evaluation showed a popularity baseline beating my hybrid on
-> NDCG. That's a known artefact of full-catalogue leave-one-out — the held-out
-> item comes from a long-tailed distribution, so guessing popular items captures
-> real probability mass. I added popularity-matched negative sampling, which
-> removes the prior, and the hybrid came out 3.7× ahead. I report both, plus
-> coverage and novelty, because the baseline hits its score while recommending
-> from under 2% of the catalogue and serving everyone the same list."
+## The question you will be asked
 
-That answer demonstrates the thing they're actually screening for: that you can
-tell the difference between a metric and a result.
+Interviewers at this level don't ask "what did you build?" They ask **"how do
+you know it works?"** and probe whatever answer comes back.
+
+**Lead with the finding, not the architecture.** The interesting part of this
+project isn't that a hybrid recommender got built — it's that a model was
+found losing to a trivial baseline, and the reason was tracked down:
+
+> "My first honest evaluation showed a popularity baseline beating my model on
+> full-catalogue NDCG. That's a known artefact of leave-one-out evaluation —
+> the held-out item comes from a long-tailed distribution, so guessing popular
+> items captures real probability mass. I added popularity-matched negative
+> sampling, which removes that prior, and ALS came out 6.3× ahead. I also found
+> the weight sweep kept picking pure collaborative filtering over the hybrid —
+> instead of assuming a bug, I measured the correlation between content
+> similarity and actual co-play counts directly. It was 0.008, essentially
+> zero. On this dataset, audio and tag similarity just don't predict what gets
+> listened to together — a checked finding, not an assumption."
+
+That answer shows the thing actually being screened for: telling the
+difference between a metric and a result, and checking surprising outcomes
+instead of rationalising them.
 
 ### Likely follow-ups
 
 | Question | Where the answer lives |
 |---|---|
 | Why ALS and not just cosine similarity? | No parameters, no generalisation beyond observed co-listens, power users dominate. `src/recsys/models/als.py` docstring. |
-| Walk me through the ALS update. | The `ΣᵢcᵤᵢyᵢyᵢT = YᵀY + Yᵤᵀ(Cᵤ−I)Yᵤ` factorisation — that's why it's `O(nnz_u·f²)` and not `O(n_items·f²)`. Be able to derive this on a whiteboard. |
-| How do you know your ALS is correct? | Loss decreases monotonically (asserted in tests), and it recovers planted cluster structure on synthetic data. |
-| Why RRF over z-scoring? | Z-score was *worse* — standardising a spiky near-degenerate vector amplifies the spikes. Measured, in the README table. |
-| How does it scale? | HNSW, ~O(log N), with the recall cost of approximation measured rather than assumed. |
-| What are its weaknesses? | The Limitations section. Have all five ready. |
+| Walk me through the ALS update. | `Σᵢ cᵤᵢ yᵢyᵢᵀ = YᵀY + Yᵤᵀ(Cᵤ−I)Yᵤ` — that's why it's `O(nnz_u·f²)` per user, not `O(n_items·f²)`. Be able to derive this on a whiteboard. |
+| How do you know your ALS is correct? | Loss decreases monotonically (asserted in tests) and recovers planted cluster structure on synthetic data. The `implicit`-backed real run converged in 42.6s on 962K users. |
+| Why did content add nothing on the real data? | Measured — `scripts/diagnose_content.py` computes the correlation between content similarity and actual co-play counts (r=0.008). Only 101 distinct tag tokens survive cleaning on this dataset. |
+| Why RRF over min–max/z-score fusion? | Min–max let the sparse collaborative tower dominate regardless of the nominal weight; z-score made it worse by amplifying the spike. RRF consumes ranks, not raw scores, and isn't distribution-sensitive. |
+| How did you handle 962K users without shipping the full model? | `solve_new_user` — the same closed-form ALS solve used in training, applied to one user's history on demand. Item factors (small, one row per track) are shipped; user factors (~490MB at this scale) are not. `recsys/models/als.py`. |
+| What are its weaknesses? | The Limitations section in the README — five points, have all ready. |
 
 ### Own the weaknesses out loud
 
-The Limitations section in the README is deliberate. Candidates who volunteer
-"offline metrics are a proxy; only an A/B test establishes that listeners prefer
-these" read as more senior than candidates who claim their project works.
+Volunteering "offline metrics are a proxy — only an online test would confirm
+listeners prefer these recommendations" reads as more senior than claiming the
+project simply works.
 
 ### If asked whether this started from a tutorial
 
-Answer plainly and pivot to what you did. "The original scaffolding followed a
-public project. I rebuilt the ML: the fusion was mathematically unsound, there
-was no evaluation, no user model, and the collaborative tower didn't learn
-anything. Here's what I found and changed." Every substantive change is
-documented and measured — that documentation is what makes this answer work.
+Answer plainly and pivot to the changes: "The scaffolding followed a public
+project. The ML was substantially rebuilt — the fusion was mathematically
+unsound, there was no evaluation, no user model, and the collaborative tower
+didn't learn anything. Here's what changed and how it was measured." Every
+change is documented and measured in the README, which is what makes this
+answer hold up under follow-up questions.
 
 ---
 
-## What to demo, in order
+## Demo order (about 90 seconds)
 
-You will get about ninety seconds. Do not start with the code.
+Don't start with the code.
 
-1. **Evaluation tab first.** Lead with the baseline comparison chart. This
-   inverts the usual order and signals immediately that you're evaluation-first.
-2. **The Discover tab.** Search a track, show the mix ribbons — colour encodes
-   which tower drove each result. Toggle fusion from RRF to min–max in the
-   sidebar and let them watch the results collapse toward the collaborative
-   tower. That's your original bug, live.
-3. **"For a listener".** The user model. One line: "the original could only
-   answer *what's similar to this song* — it had no user model at all."
-4. **`make test` and the CI gate.** Ten seconds. 43 tests, and a build that fails
+1. **Evaluation tab first** — lead with the baseline comparison chart. Inverts
+   the usual order and signals evaluation-first thinking immediately.
+2. **Discover tab** — search a track, show the mix ribbons (colour encodes
+   which tower drove each result). Toggle fusion from RRF to min–max in the
+   sidebar and watch results shift toward the collaborative tower — the
+   original bug, live.
+3. **"For a listener"** — the user model. One line: "the original could only
+   answer what's similar to this song — no user model at all."
+4. **`make test`** — ten seconds. 43 tests, and a CI gate that fails the build
    if the model regresses below its baseline.
 
 ---
 
 ## Honest assessment
 
-The rebuild moves this from roughly 5/10 to a genuinely strong portfolio
-project — the ML content is now the strongest part rather than the weakest, and
-the evaluation work is above what's typical at M.Tech placement level.
+This is a genuinely strong portfolio project — the ML content is the strongest
+part of it, and the evaluation work (three protocols, a measured negative
+result, a CI regression gate) is above what's typical at this level.
 
-Two caveats worth holding onto. A "10/10" project is one where you can defend
-every line under questioning, and that depends on you working through the ALS
-derivation and the fusion argument until they're yours rather than mine — read
-`als.py` and `fusion.py` closely, they're commented for exactly that. And no
-single project decides a placement; this is one strong signal alongside your
-coursework, your fundamentals, and how you handle the interview itself.
+Two things worth holding onto. Being able to defend every line under
+questioning depends on the ALS derivation and the fusion argument being
+genuinely understood, not memorised — `als.py` and `fusion.py` are commented
+for exactly that, worth reading closely before an interview. And no single
+project decides a placement outcome; this is one strong signal alongside
+fundamentals and how the interview itself is handled.

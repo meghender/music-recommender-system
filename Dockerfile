@@ -39,9 +39,10 @@ COPY --chown=appuser:appuser src/ ./src/
 COPY --chown=appuser:appuser app/ ./app/
 COPY --chown=appuser:appuser scripts/ ./scripts/
 
-# Artifacts are mounted or pulled with `dvc pull` at deploy time rather than
-# baked into the image, so the image does not need rebuilding when a model
-# is retrained.
+# The deploy-safe subset (item-level artifacts + sampled demo pool, built by
+# scripts/make_servepack.py) is copied in below rather than downloaded from a
+# remote at container start — it's small enough (a few MB) that baking it in
+# is simpler than adding a fetch step.
 COPY --chown=appuser:appuser data/ ./data/
 COPY --chown=appuser:appuser artifacts/ ./artifacts/
 COPY --chown=appuser:appuser reports/ ./reports/

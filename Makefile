@@ -52,7 +52,7 @@ lint:
 	ruff check src/ tests/ scripts/ app/
 
 docker:
-	docker build -t resonance-recsys:latest .
+	docker build -t music-recommender-system:latest .
 
 # Sanity check before `git push` — flags anything that would bloat the repo
 # or blow past GitHub's 100MB hard limit on a single file.

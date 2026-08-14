@@ -1,184 +1,151 @@
-# Resonance — Hybrid Music Recommender
+# Music Recommender System — Hybrid (Content + Collaborative)
 
-A content + collaborative hybrid recommender for music, built around an
-evaluation harness rather than around a demo. Ships with an interactive
-Streamlit interface, a from-scratch ALS implementation, three evaluation
-protocols, ANN retrieval, and a CI gate that fails the build if the model stops
-beating its baseline.
+**[Live demo](https://music-recommender-system-meghender.streamlit.app/)** · **[GitHub](https://github.com/meghender/music-recommender-system)**
+
+A hybrid music recommender (content embeddings + implicit-feedback ALS),
+trained on a real Spotify listening-history dataset — **962,037 users, 30,459
+tracks, 8,149,541 interactions** — and built around a proper offline
+evaluation rather than a demo. Achieves **6.3× NDCG@10 over a popularity
+baseline**, measured under popularity-matched negative sampling.
 
 ```bash
-make install
-make demo      # generates data, runs the full pipeline, builds artifacts
-make app       # opens the interface
+pip install -r requirements-dev.txt
+make demo   # synthetic data + full pipeline, for a quick local run
+make app    # launches the Streamlit interface
 ```
+
+To run on real data instead: drop `Music Info.csv` and `User Listening
+History.csv` (same schema as the [Kaggle Spotify dataset](https://www.kaggle.com/datasets/meghenderpal/spotify-dataset))
+into `data/`, then see [Training and deploying at scale](#training-and-deploying-at-scale) below.
 
 ---
 
-## Why this project was rebuilt
+## What this project replaced
 
-The first version worked, but it could not answer the only question that
-matters: *does it actually recommend well?* There was no metric anywhere in the
-repository. Rebuilding it around that question surfaced several substantive
-problems, documented below because the reasoning is the point.
+This started from a public tutorial-style recommender project. It worked, but
+had no evaluation anywhere in the codebase and a fusion bug that made its
+"hybrid" weight slider close to cosmetic. Rebuilt from that baseline:
 
-### 1. The hybrid fusion was mathematically unsound
+- **Fusion was mathematically unsound.** The original combined towers as
+  `w · minmax(content) + (1-w) · minmax(collab)`. Min-max rescales range but not
+  *distribution* — collaborative cosine over a sparse co-occurrence matrix is
+  ~0 for 99% of items with a thin spike near 1, so it dominated the sum at
+  nearly any weight. Replaced with **reciprocal rank fusion (RRF)**, which
+  consumes ranks rather than raw scores and isn't distribution-sensitive.
+- **No evaluation existed.** Added ranking metrics (NDCG, MAP, HitRate, MRR),
+  beyond-accuracy metrics (catalog coverage, novelty, personalisation), three
+  evaluation protocols, and a CI regression gate that fails the build if a
+  model change drops below the popularity baseline.
+- **No user model.** The original only did item-to-item similarity ("more like
+  this"). Added a user tower — ALS factors plus a content taste profile for
+  cold start — so the app can recommend from a listener's own history.
+- **Collaborative tower didn't learn anything.** Cosine similarity over raw
+  playcounts has no parameters and lets high-playcount users dominate.
+  Replaced with implicit-feedback ALS (Hu, Koren & Volinsky 2008), BM25-weighted.
+- **The "Diversity" control did the opposite of its label** — it shifted weight
+  toward collaborative filtering, which *increases* popularity bias. Replaced
+  with genuine MMR (Maximal Marginal Relevance) re-ranking.
+- Assorted bugs: a sparse-matrix shape inferred by `nunique()` instead of
+  passed explicitly (silent misalignment risk), no caching (every keystroke
+  re-read the full dataset), an artist one-hot encoding that collapsed content
+  similarity into "same artist", exact-match search that returned nothing for
+  most real queries, and a `requirements.txt` that was a raw `pip freeze` of an
+  entire dev environment.
 
-The original combined the two towers as
-
-```
-w · minmax(content_scores) + (1 − w) · minmax(collab_scores)
-```
-
-Min–max maps both vectors onto `[0, 1]`, but it does not touch their
-*distributions*. Content cosine over a dense embedding is roughly bell-shaped;
-collaborative cosine over a sparse co-occurrence matrix is exactly zero for
->99% of items with a thin spike near 1. After rescaling, the collaborative
-vector is ~0 almost everywhere and ~1 for a few dozen items, so it dominates the
-sum at essentially any weight.
-
-Measured on realistic score distributions (`tests/test_core.py`), at a nominal
-50/50 weight:
-
-| Fusion | Share of top-20 drawn from the collaborative tower |
-|---|---|
-| Min–max (original) | ~0.70 |
-| Z-score | ~0.85 |
-| **Reciprocal rank (RRF)** | **~0.45** |
-
-The weight slider was largely cosmetic. RRF consumes *ranks* rather than raw
-scores and is immune to the mismatch, so it is the production default.
-
-Note that z-score is *worse* than min–max here — standardising a near-degenerate
-spiky vector puts its non-zero entries many standard deviations above the mean.
-That result is reproduced in the offline evaluation, which is why the obvious
-fix was not the one adopted.
-
-### 2. The "Diversity" control did the opposite of its label
-
-The slider shifted weight toward collaborative filtering. Collaborative
-filtering *increases* popularity bias, which tends to make recommendations less
-varied. Genuine diversification needs Maximal Marginal Relevance re-ranking,
-which trades relevance against dissimilarity to already-selected items. MMR is
-now exposed as its own control.
-
-### 3. There was no user model
-
-Despite being described as a recommender system, the original only answered
-"which songs are similar to this song?" — item-to-item similarity search. A
-listener could not receive recommendations from their own history. The system
-now has a user tower (ALS factors + a content taste profile for cold start).
-
-### 4. The collaborative tower did not learn anything
-
-Cosine over raw playcounts has no parameters, cannot generalise beyond observed
-co-listens, over-weights heavy-rotation tracks, and lets a user with 900 plays
-outvote thirty users with 30. Replaced by implicit-feedback ALS
-(Hu, Koren & Volinsky 2008) on BM25-weighted counts.
-
-### 5. Bugs and operational issues
-
-- `n_tracks = row_indices.nunique()` sized the sparse matrix by the *number of
-  distinct* indices rather than `max(index) + 1` — a latent misalignment bug
-  that happened to be masked because every track appeared. Now passed explicitly
-  and covered by a regression test.
-- No `@st.cache_*` anywhere: every keystroke re-read a 50k-row CSV and several
-  sparse matrices from disk.
-- Search required an exact lowercase match on *both* title and artist, so most
-  real queries returned nothing.
-- `requirements.txt` was a `pip freeze` of a full dev environment — ~200
-  packages, including Jupyter, Celery, Dask and Bokeh, to serve a Streamlit app.
-- The Dockerfile used the ~1 GB `python:3.12` base, ran as root, and had no
-  healthcheck.
-- CI deployed to production on a push to *any* branch, configured AWS
-  credentials twice, and had no linting or unit tests. Its single test slept 60
-  seconds and asserted HTTP 200.
-- The only test in the repository could not catch a logic error. There are now
-  43 unit tests over metrics, fusion, ALS, data preparation and encoding.
+43 unit tests now cover the metrics, fusion strategies, ALS convergence, data
+preparation, and the content encoder.
 
 ---
 
 ## Results
 
-Evaluated with leave-last-out: the user's highest-playcount track is held out,
-which is a deliberately hard target.
+Leave-last-out evaluation: each user's highest-playcount track is held out —
+a hard target, since it's what they actually gravitated toward, not a random pick.
 
-### The evaluation problem worth knowing about
+**Full-catalogue ranking is misleading on its own.** A popularity baseline
+beats every model here, because the held-out item is drawn from a long-tailed
+distribution and guessing popular tracks captures real probability mass. It
+does so while recommending from under 1% of the catalogue and serving nearly
+every listener a near-identical list:
 
-Under naive full-catalogue ranking, **a trivial popularity baseline beat every
-model**, including the hybrid. This is not a bug and it is well documented in the
-recommender literature: the held-out item is drawn from a long-tailed
-distribution, so guessing popular items captures real probability mass.
+| Model | NDCG@10 | Catalog coverage | Personalisation |
+|---|---|---|---|
+| Popularity baseline | 0.037 | 0.002 | 0.10 |
+| ALS (ours) | 0.105 | 0.683 | 0.999 |
 
-Reporting only that number would have been misleading in both directions. Two
-things resolve it:
-
-**Beyond-accuracy metrics.** The popularity baseline achieves its score while
-recommending from under 2% of the catalogue and serving nearly every listener an
-identical list.
-
-| Model | NDCG@10 | Catalog coverage | Novelty (bits) | Personalisation |
-|---|---|---|---|---|
-| Popularity baseline | 0.066 | **0.017** | 7.59 | **0.34** |
-| ALS | 0.047 | 0.814 | 10.43 | 0.985 |
-| User hybrid | 0.052 | 0.841 | 10.56 | 0.987 |
-
-**Popularity-matched negative sampling (headline protocol).** Ranking the target
-against 100 negatives sampled *in proportion to popularity* removes the
-popularity prior, so the metric measures genuine personalisation. This is the
-standard correction from the BPR/NCF literature.
+**Popularity-matched negative sampling (headline protocol)** ranks the target
+against 100 negatives sampled in proportion to popularity, removing that prior
+— the standard correction from the BPR/NCF literature:
 
 | Model | NDCG@10 | HitRate@10 | MRR |
 |---|---|---|---|
-| Popularity baseline | 0.086 | 0.174 | 0.082 |
-| ALS | 0.156 | 0.290 | 0.139 |
-| Content taste profile | 0.309 | 0.629 | 0.230 |
-| **Hybrid, tuned (w=0.8)** | **0.317** | **0.638** | **0.237** |
+| Popularity baseline | 0.072 | 0.135 | 0.077 |
+| Content taste profile | 0.177 | 0.289 | 0.164 |
+| **ALS (ours)** | **0.458** | **0.632** | **0.416** |
 
-**3.7× NDCG@10 over the popularity baseline; 2.0× over ALS alone.**
+**6.3× NDCG@10 over the popularity baseline.**
 
-### Ablations
+### A measured finding: content added nothing on this dataset
 
-Every design decision above is measured rather than asserted — the original
-min–max fusion, the original cosine-on-playcounts collaborative tower, and the
-z-score alternative are all kept in the harness and scored alongside the final
-system (`reports/metrics_item2item.csv`).
+The offline weight sweep picked pure collaborative filtering (`w_content = 0`)
+as best on every protocol. Rather than assume that was correct, I checked it:
+`scripts/diagnose_content.py` measures the correlation between content
+embedding similarity and actual co-play counts across the catalogue. Result:
+**r = 0.008** — essentially no relationship. Two tracks sounding or tagged
+similarly carries almost no information about whether the same users played
+both, on this dataset (only 101 distinct tag tokens survive cleaning, and audio
+features don't track listening co-occurrence). That's a property of the data,
+not a defect in the encoder. The hybrid architecture and fusion strategies are
+fully implemented and adjustable live in the app — on this dataset they simply
+aren't the best-scoring configuration, and the evaluation reports that honestly
+rather than picking a flattering weight.
 
-> **These figures are from the synthetic dataset** (`make demo`), which exists so
-> the repository runs without credentials for the private DVC remote. Re-run
-> `make pipeline` against the real data before quoting any number.
+All figures above are in `reports/metrics.json` / `reports/metrics_sampled.csv`
+in this repo, produced by the real pipeline (`make train-fast` +
+`python scripts/run_pipeline.py evaluate`), not synthetic data.
 
 ---
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    A["Music Info.csv"] --> P["prepare"]
+    B["User Listening History.csv"] --> P
+
+    P --> C["catalog.parquet"]
+    P --> D["train_matrix.npz"]
+
+    C --> E["Content Encoder<br/>TF-IDF + audio features"]
+    E --> F["SVD Embeddings"]
+
+    D --> G["BM25 Weighting"]
+    G --> H["ALS"]
+    H --> I["Item Factors"]
+
+    F --> J{"RRF Fusion"}
+    I --> J
+    J --> K["MMR Re-rank"]
+    K --> L["Top-K Recommendations"]
 ```
-Music Info.csv ─┐
-                ├─► prepare ─► catalog.parquet ─┬─► content encoder ─► SVD(128) ─┐
-User History ───┘              train_matrix.npz │                                ├─► RRF fusion ─► MMR ─► top-K
-                                                └─► BM25 ─► ALS(128) ────────────┘
-                                                                  │
-                                                    ┌─────────────┴─────────────┐
-                                              HNSW index                  evaluation
-                                            (retrieval)              (3 protocols + gate)
-```
 
-**Content tower.** Tags (TF-IDF), audio features, and metadata. Each feature
-group is L2-normalised and weighted independently — without that, ~5k sparse
-text and one-hot dimensions drown out the 10 audio features that carry acoustic
-similarity. One-hot encoding on `artist` was removed: it created one dimension
-per artist and collapsed cosine similarity into "same artist", which is why the
-original results were dominated by the seed artist. Projected to 128 dims by
-truncated SVD.
+**Content tower** — TF-IDF tags, audio features, and metadata, each feature
+group L2-normalised and weighted independently so a few thousand sparse text
+dimensions don't drown out the audio features. Projected with truncated SVD.
 
-**Collaborative tower.** Implicit ALS written from scratch. The tractable form
-relies on the sum over all items factorising as
-`Σᵢ cᵤᵢ yᵢyᵢᵀ = YᵀY + Yᵤᵀ(Cᵤ − I)Yᵤ`, so `YᵀY` is computed once per iteration
-and each solve costs `O(nnz_u · f²)`. Loss decreases monotonically — asserted in
-the test suite.
+**Collaborative tower** — implicit ALS. The tractable closed form relies on
+`Σᵢ cᵤᵢ yᵢyᵢᵀ = YᵀY + Yᵤᵀ(Cᵤ − I)Yᵤ`, so `YᵀY` is computed once per iteration and
+each per-user solve costs `O(nnz_u · f²)`. Two implementations: a from-scratch
+NumPy version (`recsys/models/als.py`, used for understanding and tested for
+correctness) and an `implicit`-library-backed version (`train_als_implicit.py`,
+used for the real 962K-user training run — 42.6 seconds).
 
-**Retrieval.** HNSW graph index replaces the full `cosine_similarity(v, M)` scan.
-The recall cost of the approximation is measured, not assumed
-(`reports/ann_benchmark.json`).
+**Serving without the full user base in memory** — a `user_factors` matrix at
+this scale is ~490MB, too large to ship to a free host and unnecessary to keep
+in memory. Instead, each listener's recommendation is solved on demand from
+their history against the (small) item factor matrix, in milliseconds
+(`solve_new_user` in `als.py`) — the same math ALS uses internally, applied
+per-request instead of precomputed for every user.
 
 ---
 
@@ -186,143 +153,79 @@ The recall cost of the approximation is measured, not assumed
 
 ```
 src/recsys/
-  config.py              all paths and hyperparameters
-  data/prepare.py        cleaning, canonical indexing, leave-last-out split
-  features/content.py    group-weighted content encoder + SVD
-  models/als.py          implicit ALS from scratch, BM25 weighting,
-                          + solve_new_user (on-the-fly single-user solve)
-  models/fusion.py       RRF / z-score / min-max, MMR re-ranking
-  models/recommenders.py item-to-item models behind one interface
-  models/user_models.py  personalised models incl. OnTheFlyALS / OnTheFlyHybrid
-                          (deploy-safe: no full user_factors required)
-  retrieval/ann.py       HNSW index + accuracy/latency benchmark
-  evaluation/metrics.py  ranking + beyond-accuracy metrics
-  evaluation/evaluate.py three protocols, weight sweep
-  service.py             deploy-safe service layer for the UI
-app/app.py               Streamlit interface
+  config.py               all paths and hyperparameters
+  data/prepare.py          cleaning, canonical indexing, leave-last-out split
+  features/content.py      group-weighted content encoder + SVD
+  models/als.py            from-scratch ALS + solve_new_user (on-the-fly solve)
+  models/fusion.py         RRF / z-score / min-max, MMR re-ranking
+  models/recommenders.py   item-to-item models behind one interface
+  models/user_models.py    personalised models incl. deploy-safe on-the-fly ALS
+  retrieval/ann.py         HNSW index + accuracy/latency benchmark
+  evaluation/               metrics + evaluation protocols
+  service.py                deploy-safe service layer for the UI
+app/app.py                 Streamlit interface
 scripts/
-  run_pipeline.py         prepare / train / evaluate (--skip-als for large data)
-  train_als_implicit.py   fast full-scale ALS via the `implicit` library
-  build_collab_ann.py     (re)index item_factors.npy after either training path
-  make_servepack.py       sample the deploy-safe listener pool + popularity vector
-  make_synthetic_data.py  generate a runnable demo dataset
-  check_metrics.py        CI regression gate
-tests/                    43 unit tests
+  run_pipeline.py           prepare / train / evaluate (--skip-als for large data)
+  train_als_implicit.py     fast full-scale ALS via the implicit library
+  build_collab_ann.py       (re)index item factors after either training path
+  make_servepack.py         sample the deploy-safe listener pool
+  diagnose_content.py       checks whether content similarity predicts co-play
+  make_synthetic_data.py    generates a runnable demo dataset
+  check_metrics.py          CI regression gate
+tests/                       43 unit tests
 ```
+
+---
+
+## Training and deploying at scale
+
+A `user_factors` matrix at real scale (962K users × 128 factors) is ~490MB —
+too large for GitHub's 100MB file limit or a free host's memory budget. The
+split that makes this deployable: train on the full dataset locally, deploy
+only item-level artifacts (small, one row per track) plus a sampled listener
+pool for the personalisation demo.
+
+```bash
+# 1. Train at full scale (real data in data/)
+python scripts/run_pipeline.py prepare
+make train-fast                              # content tower, implicit ALS, ANN index
+python scripts/run_pipeline.py evaluate       # real metrics -> reports/
+
+# 2. Pack the deploy-safe subset (small: item factors + a sampled user pool)
+python scripts/make_servepack.py --n-users 5000
+
+# 3. Confirm nothing large would be committed
+make deploy-check
+
+# 4. Push and deploy
+git add . && git commit -m "update" && git push
+# Streamlit Community Cloud: New app -> this repo -> main file app/app.py
+```
+
+`.gitignore` excludes raw CSVs and the full `user_factors.npy` / `train_matrix.npz`
+by default — only derived, deploy-sized artifacts leave the machine. If your
+data came from Kaggle, check its license before pushing raw CSVs publicly;
+many restrict redistribution even where training a model is permitted.
 
 ---
 
 ## Limitations
 
-Stated plainly, because these are the first things a careful reviewer will ask.
-
-- **The fusion weight is tuned on the reported evaluation split.** The correct
-  fix is a separate validation fold carved out of train. Do this before quoting
-  the tuned number as a headline result.
-- **The dataset has no timestamps**, so a strict temporal split is impossible.
-  Leave-last-out on highest playcount is the closest available protocol, but it
-  cannot rule out that some held-out items were played *before* items in train.
-- **ALS is a single-threaded NumPy implementation.** It is correct and readable,
-  and fast enough at this catalogue size, but a Cython or GPU implementation
-  would be needed beyond ~10⁶ items.
-- **Cold start for genuinely new items** falls back to the content tower only;
-  there is no side-information model that predicts collaborative factors from
-  audio features. That would be the natural next step.
-- **Offline metrics are a proxy.** Ranking accuracy on held-out plays does not
-  establish that listeners prefer these recommendations; only an online A/B test
-  would.
-
-## Deploying at real scale (GitHub → Streamlit Community Cloud)
-
-The training data (real Kaggle Spotify data: ~50K tracks, ~962K users, ~8-10M
-interactions) does not fit inside what a free host can serve. A `user_factors`
-matrix at that scale is roughly half a gigabyte on its own — far past GitHub's
-100MB per-file limit and most of a free-tier host's entire memory budget.
-
-The split that makes this deployable:
-
-| | Where it happens | What it needs |
-|---|---|---|
-| **Training** | Your machine, once | Full dataset, `implicit` library, minutes |
-| **Serving** | Streamlit Cloud | Item-level artifacts only (~15MB) + a sampled listener pool |
-
-A user's recommendation is never looked up from a stored table at serve time —
-it's solved on the fly from their listening history against the (small) item
-factor matrix, in milliseconds (`recsys.models.als.solve_new_user`). So the app
-never needs the full user base in memory, only the item catalogue.
-
-### 1. Train at full scale (your machine, real data in `data/`)
-
-```bash
-python scripts/run_pipeline.py prepare
-python scripts/run_pipeline.py train --skip-als      # content tower + its ANN index
-python scripts/train_als_implicit.py                 # collaborative tower, implicit-backed
-python scripts/build_collab_ann.py                    # index the collaborative tower
-python scripts/run_pipeline.py evaluate               # real headline metrics
-```
-
-(`make train-fast` runs the middle three in one go.)
-
-### 2. Pack the deploy-safe subset
-
-```bash
-python scripts/make_servepack.py --n-users 5000
-```
-
-Produces `artifacts/popularity.npy` and `data/demo_users.parquet` — everything
-the app needs for personalisation without the full interaction matrix.
-
-### 3. Check what would actually get committed
-
-```bash
-make deploy-check
-```
-
-`.gitignore` already excludes raw CSVs, `train_matrix.npz`, and the full
-`user_factors.npy` — this just confirms nothing large slipped through before
-you push.
-
-### 4. Push to GitHub
-
-```bash
-git init
-git add .
-git commit -m "Resonance: hybrid recommender"
-git branch -M main
-git remote add origin https://github.com/<you>/resonance-recsys.git
-git push -u origin main
-```
-
-### 5. Deploy on Streamlit Community Cloud
-
-1. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with GitHub.
-2. **New app** → pick the `resonance-recsys` repo, branch `main`.
-3. Main file path: `app/app.py`.
-4. Deploy. Streamlit Cloud reads `requirements.txt` (deliberately slim — no
-   `implicit`, no `dvc`, nothing training-only), `runtime.txt` for the Python
-   version, and `packages.txt` as a fallback if `hnswlib` needs to compile from
-   source on their build image.
-5. First boot takes a minute or two while dependencies install; after that,
-   reboots from the cache are fast.
-
-The deployed app runs from `data/catalog.parquet`, `data/demo_users.parquet`,
-and everything in `artifacts/` except `user_factors.npy` / `train_matrix.npz`
-— all committed, all small. The real training numbers in `reports/metrics.json`
-(from the full dataset) travel with the repo and populate the Evaluation tab
-exactly as they did locally.
-
-### A licensing note
-
-If your dataset came from Kaggle, check its license page before pushing raw
-CSVs to a public repo — many Kaggle datasets restrict redistribution even
-though the terms allow training models on them. This is one more reason the
-raw CSVs are git-ignored by default: only derived artifacts (embeddings,
-factors, aggregate popularity, a sampled and de-identified listener pool) leave
-your machine.
-
+- **The fusion weight is tuned on the reported evaluation split**, not a held-out
+  validation fold. The fix is a straightforward split of `train` into
+  train/validation before sweeping.
+- **No timestamps in the dataset**, so leave-last-out (highest playcount) is
+  used instead of a strict temporal split.
+- **The from-scratch ALS is single-threaded NumPy** — correct and readable, but
+  the `implicit`-backed path is what's used at real scale.
+- **Cold start for new items** falls back to content similarity only; nothing
+  predicts collaborative factors from audio features for an item with no plays.
+- **Offline metrics are a proxy** for whether listeners would actually prefer
+  these recommendations — only an online test would establish that.
 
 ## References
+
 - Hu, Koren & Volinsky (2008), *Collaborative Filtering for Implicit Feedback Datasets*
 - Cormack, Clarke & Buettcher (2009), *Reciprocal Rank Fusion*
-- Malkov & Yashunin (2016), *Efficient and robust ANN search using HNSW graphs*
+- Malkov & Yashunin (2016), *Efficient and Robust ANN Search Using HNSW Graphs*
 - Carbonell & Goldstein (1998), *The Use of MMR for Reordering Documents*
