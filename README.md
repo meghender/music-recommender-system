@@ -5,7 +5,7 @@
 A hybrid music recommender (content embeddings + implicit-feedback ALS),
 trained on a real Spotify listening-history dataset — **962,037 users, 30,459
 tracks, 8,149,541 interactions** — and built around a proper offline
-evaluation rather than a demo. Achieves **6.3× NDCG@10 over a popularity
+evaluation rather than a demo. Achieves **6.2× NDCG@10 over a popularity
 baseline**, measured under popularity-matched negative sampling.
 
 ```bash
@@ -20,47 +20,12 @@ into `data/`, then see [Training and deploying at scale](#training-and-deploying
 
 ---
 
-## What this project replaced
-
-This started from a public tutorial-style recommender project. It worked, but
-had no evaluation anywhere in the codebase and a fusion bug that made its
-"hybrid" weight slider close to cosmetic. Rebuilt from that baseline:
-
-- **Fusion was mathematically unsound.** The original combined towers as
-  `w · minmax(content) + (1-w) · minmax(collab)`. Min-max rescales range but not
-  *distribution* — collaborative cosine over a sparse co-occurrence matrix is
-  ~0 for 99% of items with a thin spike near 1, so it dominated the sum at
-  nearly any weight. Replaced with **reciprocal rank fusion (RRF)**, which
-  consumes ranks rather than raw scores and isn't distribution-sensitive.
-- **No evaluation existed.** Added ranking metrics (NDCG, MAP, HitRate, MRR),
-  beyond-accuracy metrics (catalog coverage, novelty, personalisation), three
-  evaluation protocols, and a CI regression gate that fails the build if a
-  model change drops below the popularity baseline.
-- **No user model.** The original only did item-to-item similarity ("more like
-  this"). Added a user tower — ALS factors plus a content taste profile for
-  cold start — so the app can recommend from a listener's own history.
-- **Collaborative tower didn't learn anything.** Cosine similarity over raw
-  playcounts has no parameters and lets high-playcount users dominate.
-  Replaced with implicit-feedback ALS (Hu, Koren & Volinsky 2008), BM25-weighted.
-- **The "Diversity" control did the opposite of its label** — it shifted weight
-  toward collaborative filtering, which *increases* popularity bias. Replaced
-  with genuine MMR (Maximal Marginal Relevance) re-ranking.
-- Assorted bugs: a sparse-matrix shape inferred by `nunique()` instead of
-  passed explicitly (silent misalignment risk), no caching (every keystroke
-  re-read the full dataset), an artist one-hot encoding that collapsed content
-  similarity into "same artist", exact-match search that returned nothing for
-  most real queries, and a `requirements.txt` that was a raw `pip freeze` of an
-  entire dev environment.
-
-43 unit tests now cover the metrics, fusion strategies, ALS convergence, data
-preparation, and the content encoder.
-
----
-
 ## Results
 
-Leave-last-out evaluation: each user's highest-playcount track is held out —
-a hard target, since it's what they actually gravitated toward, not a random pick.
+Data is split three ways — train, validation, test — via two independent
+leave-last-out passes (`train_val_test_split` in `recsys/data/prepare.py`).
+Models are fit on train; the fusion weight is swept and chosen on validation;
+every number below is scored on test, which the weight sweep never sees.
 
 **Full-catalogue ranking is misleading on its own.** A popularity baseline
 beats every model here, because the held-out item is drawn from a long-tailed
@@ -70,8 +35,8 @@ every listener a near-identical list:
 
 | Model | NDCG@10 | Catalog coverage | Personalisation |
 |---|---|---|---|
-| Popularity baseline | 0.037 | 0.002 | 0.10 |
-| ALS (ours) | 0.105 | 0.683 | 0.999 |
+| Popularity baseline | 0.034 | 0.002 | 0.11 |
+| ALS (ours) | 0.121 | 0.685 | 0.999 |
 
 **Popularity-matched negative sampling (headline protocol)** ranks the target
 against 100 negatives sampled in proportion to popularity, removing that prior
@@ -79,16 +44,20 @@ against 100 negatives sampled in proportion to popularity, removing that prior
 
 | Model | NDCG@10 | HitRate@10 | MRR |
 |---|---|---|---|
-| Popularity baseline | 0.072 | 0.135 | 0.077 |
-| Content taste profile | 0.177 | 0.289 | 0.164 |
-| **ALS (ours)** | **0.458** | **0.632** | **0.416** |
+| Popularity baseline | 0.071 | 0.135 | 0.074 |
+| Content taste profile | 0.184 | 0.300 | 0.169 |
+| ALS (ours) | 0.442 | 0.617 | 0.401 |
+| **Hybrid, tuned (w=0.2)** | **0.442** | **0.616** | **0.402** |
 
-**6.3× NDCG@10 over the popularity baseline.**
+**6.2× NDCG@10 over the popularity baseline.**
 
-### A measured finding: content added nothing on this dataset
+### A measured finding: content contributes almost nothing on this dataset
 
-The offline weight sweep picked pure collaborative filtering (`w_content = 0`)
-as best on every protocol. Rather than assume that was correct, I checked it:
+Across all three evaluation protocols, the tuned fusion weight lands near zero
+(0.0–0.2) and the hybrid's test performance is statistically indistinguishable
+from ALS alone (0.442 vs 0.442 NDCG@10 on the headline protocol; ALS alone is
+marginally *ahead* of the hybrid under Protocol B). Rather than assume the
+content tower simply needs more tuning, I checked why directly:
 `scripts/diagnose_content.py` measures the correlation between content
 embedding similarity and actual co-play counts across the catalogue. Result:
 **r = 0.008** — essentially no relationship. Two tracks sounding or tagged
@@ -96,9 +65,8 @@ similarly carries almost no information about whether the same users played
 both, on this dataset (only 101 distinct tag tokens survive cleaning, and audio
 features don't track listening co-occurrence). That's a property of the data,
 not a defect in the encoder. The hybrid architecture and fusion strategies are
-fully implemented and adjustable live in the app — on this dataset they simply
-aren't the best-scoring configuration, and the evaluation reports that honestly
-rather than picking a flattering weight.
+fully implemented and adjustable live in the app — on this dataset collaborative
+filtering alone accounts for essentially all of the achievable accuracy.
 
 All figures above are in `reports/metrics.json` / `reports/metrics_sampled.csv`
 in this repo, produced by the real pipeline (`make train-fast` +
@@ -211,9 +179,6 @@ many restrict redistribution even where training a model is permitted.
 
 ## Limitations
 
-- **The fusion weight is tuned on the reported evaluation split**, not a held-out
-  validation fold. The fix is a straightforward split of `train` into
-  train/validation before sweeping.
 - **No timestamps in the dataset**, so leave-last-out (highest playcount) is
   used instead of a strict temporal split.
 - **The from-scratch ALS is single-threaded NumPy** — correct and readable, but
