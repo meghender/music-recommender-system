@@ -468,24 +468,30 @@ with tab_method:
 weights each feature group so ten audio dimensions are not drowned out by five
 thousand sparse text dimensions, and projects to {svc.b.content_emb.shape[1]}
 dimensions with truncated SVD. The collaborative tower is implicit-feedback ALS
-trained from scratch on BM25-weighted playcounts, giving
-{svc.b.item_factors.shape[1]} learned factors per track.
+on BM25-weighted playcounts, giving {svc.b.item_factors.shape[1]} learned
+factors per track — trained with a from-scratch NumPy implementation at small
+scale, and with the `implicit` library (same algorithm, C++/Cython backend) for
+the real 962K-user run this app is served from.
 
 **Fusion.** Scores from the two towers live on incompatible distributions —
 content cosine is dense and bell-shaped, collaborative cosine is near-zero almost
 everywhere with a thin spike. Rescaling them onto a common interval does not make
 them comparable, so a nominal 50/50 weight is not a 50/50 blend. Reciprocal rank
 fusion consumes ranks rather than raw scores and is immune to the mismatch; the
-weight is tuned offline rather than guessed.
+weight is tuned offline on a validation split, separate from the test split
+these evaluation numbers are reported on.
 
 **Diversity.** Shifting weight toward the collaborative tower increases
 popularity bias, which tends to make results *less* varied. Maximal marginal
 relevance re-ranking is the mechanism that actually trades relevance for variety,
 and it is exposed as its own control.
 
-**Retrieval.** An HNSW graph index serves nearest neighbours in place of a full
-cosine scan against the catalogue, with the recall cost of the approximation
-measured rather than assumed.
+**Retrieval.** Recommendations are served with an exact cosine scan against the
+catalogue — at this catalogue size (30K items) that's sub-millisecond and
+measurably faster than an approximate index. An HNSW graph index is built and
+benchmarked alongside it (`reports/ann_benchmark.json`) to quantify the
+recall/latency trade-off an approximate index would introduce at larger scale,
+rather than assuming ANN retrieval is needed.
 
 </div>
 """, unsafe_allow_html=True)
