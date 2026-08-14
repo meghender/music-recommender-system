@@ -11,7 +11,13 @@ import pandas as pd
 import pytest
 from scipy.sparse import csr_matrix
 
-from recsys.data.prepare import build_index, clean_songs, leave_last_out_split, to_csr
+from recsys.data.prepare import (
+    build_index,
+    clean_songs,
+    leave_last_out_split,
+    to_csr,
+    train_val_test_split,
+)
 from recsys.evaluation import metrics as M
 from recsys.features.content import ContentEncoder
 from recsys.models.als import ALSModel, bm25_weight
@@ -298,6 +304,43 @@ class TestDataPrep:
         overlap = set(map(tuple, train[["user_idx", "item_idx"]].values)) & \
                   set(map(tuple, test[["user_idx", "item_idx"]].values))
         assert not overlap
+
+    def test_train_val_test_split_has_no_pairwise_overlap(self):
+        """The tuning-leak fix: train, val, and test must not share a single
+        (user, item) pair — including val vs test, which is the pair that
+        actually mattered (weight selection must never see the test label)."""
+        rng = np.random.default_rng(1)
+        n_users = 30
+        rows = []
+        for u in range(n_users):
+            n_items = rng.integers(8, 15)
+            items = rng.choice(200, n_items, replace=False)
+            for it in items:
+                rows.append((u, int(it), float(rng.integers(1, 20))))
+        inter = pd.DataFrame(rows, columns=["user_idx", "item_idx", "playcount"])
+
+        train, val, test = train_val_test_split(inter, min_interactions=8)
+
+        def pairs(df):
+            return set(map(tuple, df[["user_idx", "item_idx"]].values))
+
+        assert not (pairs(train) & pairs(val))
+        assert not (pairs(train) & pairs(test))
+        assert not (pairs(val) & pairs(test)), "val and test overlap — this is the leak"
+
+    def test_train_val_test_split_holds_out_exactly_one_each(self):
+        inter = pd.DataFrame({
+            "user_idx": [0] * 8 + [1] * 8,
+            "item_idx": (list(range(8)) + list(range(8))),
+            "playcount": ([1, 2, 3, 4, 5, 6, 7, 20] * 2),
+        })
+        train, val, test = train_val_test_split(inter, min_interactions=8)
+        assert test.groupby("user_idx").size().eq(1).all()
+        assert val.groupby("user_idx").size().eq(1).all()
+        # the single highest playcount (20) must land in test, never in val/train
+        assert test["playcount"].tolist() == [20, 20]
+        assert 20 not in val["playcount"].tolist()
+        assert 20 not in train["playcount"].tolist()
 
 
 # ------------------------------------------------------------------ encoder

@@ -34,3 +34,4 @@ artifacts/test_holdout.parquet
 # data/demo_users.parquet         (sampled listener pool, not the real user base)
 # reports/*.json, reports/*.csv
 data/MP3-Example/
+CV_AND_INTERVIEW.md

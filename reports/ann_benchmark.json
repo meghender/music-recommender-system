@@ -1,16 +1,16 @@
 {
   "content": {
     "recall_at_k_vs_exact": 1.0,
-    "exact_latency_ms": 0.156,
-    "ann_latency_ms": 0.212,
+    "exact_latency_ms": 0.149,
+    "ann_latency_ms": 0.199,
     "speedup": 0.7,
     "backend": "hnswlib"
   },
   "collab": {
-    "recall_at_k_vs_exact": 0.8880000000000001,
-    "exact_latency_ms": 0.144,
-    "ann_latency_ms": 0.169,
-    "speedup": 0.9,
+    "recall_at_k_vs_exact": 0.8919999999999999,
+    "exact_latency_ms": 0.564,
+    "ann_latency_ms": 0.195,
+    "speedup": 2.9,
     "backend": "hnswlib"
   }
 }

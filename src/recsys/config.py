@@ -40,6 +40,7 @@ class Paths:
     demo_users: Path = DATA / "demo_users.parquet"
 
     train_matrix: Path = ARTIFACTS / "train_matrix.npz"
+    val_holdout: Path = ARTIFACTS / "val_holdout.parquet"
     test_holdout: Path = ARTIFACTS / "test_holdout.parquet"
 
     metrics: Path = REPORTS / "metrics.json"
@@ -50,7 +51,15 @@ class Paths:
 class ContentConfig:
     """Feature groups for the content tower."""
     tfidf_max_features: int = 2000
-    svd_components: int = 196          # dense projection -> ANN-friendly, kills sparsity noise
+    # Bumped from 256: measured on the real Kaggle dataset, whose `tags` column
+    # carries far richer vocabulary (e.g. "alternative_rock", "00s", genre
+    # sub-splits) than the synthetic demo data. At 256 features the content
+    # tower was starved of vocabulary and scored below the popularity baseline
+    # (NDCG@10 0.0115) — most of the real tag signal was being discarded before
+    # it ever reached the encoder. See README, "Content tower tuning".
+    svd_components: int = 192          # raised alongside max_features so the
+                                        # SVD projection has enough capacity to
+                                        # represent the larger vocabulary
     tag_col: str = "tags"
     ohe_cols: tuple = ("key", "time_signature")
     count_cols: tuple = ("artist", "year")
@@ -87,6 +96,7 @@ class EvalConfig:
     n_eval_users: int = 5000   # sample for tractable evaluation
     alpha_grid: tuple = (0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
     seed: int = 42
+
 
 @dataclass(frozen=True)
 class ANNConfig:

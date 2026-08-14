@@ -111,3 +111,33 @@ def leave_last_out_split(
     test = df[is_test].drop(columns="_tie").reset_index(drop=True)
     train = df[~is_test].drop(columns="_tie").reset_index(drop=True)
     return train, test
+
+
+def train_val_test_split(
+    interactions: pd.DataFrame,
+    min_interactions: int = EVAL.min_user_interactions,
+    seed: int = EVAL.seed,
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Three-way split that fixes a tuning leak in the two-way version.
+
+    Tuning a hyperparameter (the fusion weight) by sweeping it against the same
+    split that gets reported as the final metric is a data leak: the reported
+    number is optimistic, because the weight was chosen to do well on exactly
+    the data it's being scored against. That's the same failure mode as
+    checking test-set accuracy while still adjusting the model — the held-out
+    set stops being held out the moment it influences a choice.
+
+    The fix is a second, independent holdout. Applying `leave_last_out_split`
+    twice does this: the first call carves off `test` (each user's single
+    highest-playcount item) exactly as before; the second call runs on what's
+    left and carves off `val` (each user's *next*-highest-playcount item) from
+    that. `train` is what remains after both.
+
+    - `train`  — used to fit the content encoder and ALS.
+    - `val`    — used to sweep the fusion weight and pick the best one.
+    - `test`   — touched only once, at the very end, to report the metric for
+                 the weight chosen on `val`. Never used for any decision.
+    """
+    train_and_val, test = leave_last_out_split(interactions, min_interactions, seed)
+    train, val = leave_last_out_split(train_and_val, min_interactions, seed + 1)
+    return train, val, test
